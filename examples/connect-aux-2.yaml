@@ -1,0 +1,80 @@
+# Home Assistant Connect AUX-2 between a Vent-Axia Sentinel Kinetic and its wired panel.
+# RS-232 Port 1: display data in, button presses out to the MVHR. Port 2: button presses in from the panel.
+packages:
+  aux2: github://NabuCasa/aux-2/packages/aux-2.yaml@3735f21868ceadf13d5f90f8f8613376a3e1f3d5
+
+esphome:
+  name: connect-aux-2-xxxxxx   # keep the name your AUX-2 already has
+  name_add_mac_suffix: false
+
+# If ESPHome Device Builder has added an "api: encryption: key:" block to your file, keep it.
+improv_serial:
+
+external_components:
+  - source: github://roelofkl/esphome-vent-axia-kinetic@main
+    components: [vent_axia_listen, vent_axia_keys, vent_axia_set]
+
+# Both ports now belong to the MVHR readers, so Home Assistant no longer gets them as serial ports.
+serial_proxy:
+  - id: !remove rs232_proxy_1
+  - id: !remove rs232_proxy_2
+
+vent_axia_listen:
+  id: mvhr_display
+  uart_id: uart_rs232_port_1
+  line_1:
+    name: MVHR display line 1
+  line_2:
+    name: MVHR display line 2
+  airflow:
+    name: MVHR airflow
+    icon: mdi:fan
+  connected:
+    name: MVHR connection
+  last_pause:
+    name: MVHR last data pause
+  unread:
+    name: MVHR unread data
+
+vent_axia_keys:
+  id: mvhr_keys
+  uart_id: uart_rs232_port_2
+  forward_to: uart_rs232_port_1
+  last_press:
+    name: MVHR panel last press
+    icon: mdi:gesture-tap-button
+  boost:
+    name: MVHR press Boost
+    icon: mdi:fan-plus
+  down:
+    name: MVHR press Down
+    icon: mdi:chevron-down
+  up:
+    name: MVHR press Up
+    icon: mdi:chevron-up
+  set:
+    name: MVHR press Set
+    icon: mdi:check
+
+# Changes a setting by going through the panel's own menus, checking the display after every press.
+vent_axia_set:
+  keys_id: mvhr_keys
+  listen_id: mvhr_display
+  low_supply:
+    name: MVHR Low Supply
+    icon: mdi:fan-chevron-down
+  low_extract:
+    name: MVHR Low Extract
+    icon: mdi:fan-chevron-up
+  summer_bypass:
+    name: MVHR Summer Bypass
+    icon: mdi:valve
+  indoor_temp:
+    name: MVHR Indoor Temp
+    icon: mdi:thermometer
+  read:
+    name: MVHR read settings
+    icon: mdi:refresh
+  status:
+    name: MVHR setting status
+    icon: mdi:message-text-outline

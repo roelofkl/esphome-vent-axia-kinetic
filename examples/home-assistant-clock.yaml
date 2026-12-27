@@ -1,0 +1,291 @@
+# Home Assistant package: sets the MVHR's clock through the panel buttons, and checks it every Sunday.
+# Change the prefix aux_2_mvhr_ to match your entity ids.
+script:
+  mvhr_set_clock:
+    alias: 'MVHR: set the clock'
+    icon: mdi:clock-check-outline
+    mode: single
+    description: Opens Set Clock on the MVHR with the AUX-2 buttons, compares it with Home Assistant's time and corrects it if it is 2 minutes or more out. Checks the display after every press; if anything is unexpected it stops without saving and the MVHR leaves the menu by itself after 2 minutes. The clock screen does not change the fans. offset_minutes is only for testing.
+    fields:
+      offset_minutes:
+        name: Offset in minutes (testing only)
+        default: 0
+        selector:
+          number:
+            min: -90
+            max: 90
+            mode: box
+    sequence:
+    - variables:
+        'off': "{{ offset_minutes | default(0) | int(0) }}"
+        cur: ''
+    # the top line alternates every 3 seconds when the bypass is open
+    - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_1') in ['Normal Airflow', 'Low Airflow'] }}"
+      timeout: 10
+      continue_on_timeout: true
+    - if:
+      - condition: template
+        value_template: "{{ states('sensor.aux_2_mvhr_display_line_1') not in ['Normal Airflow','Low Airflow'] or states('sensor.aux_2_mvhr_setting_status').startswith(('Setting','Reading')) }}"
+      then:
+      - stop: The MVHR is busy or not reporting
+        error: true
+    - action: button.press
+      target:
+        entity_id: button.aux_2_mvhr_press_down
+    - wait_template: "{{ is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') }}"
+      timeout:
+        seconds: 6
+      continue_on_timeout: true
+    - delay:
+        milliseconds: 1000
+    - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+      timeout:
+        seconds: 4
+      continue_on_timeout: true
+    - variables:
+        cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+    - if:
+      - condition: template
+        value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+      then:
+      - stop: The clock screen went away, nothing saved
+        error: true
+    - variables:
+        now_ts: "{{ now().timestamp() + off * 60 }}"
+    - variables:
+        want: "{{ now_ts | timestamp_custom('%a %H:%M') }}"
+    - variables:
+        diff: "{% set D = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'] %}{% set a = D.index(cur[:3])*1440 + cur[4:6]|int*60 + cur[7:9]|int %}{% set b = D.index(want[:3])*1440 + want[4:6]|int*60 + want[7:9]|int %}{% set d = (a - b) % 10080 %}{{ d - 10080 if d > 5040 else d }}"
+    - if:
+      - condition: template
+        value_template: "{{ diff | abs >= 2 }}"
+      then:
+      - variables:
+          save_ts: "{{ ((as_timestamp(now()) + 70 + 1.6 * ((want[7:9]|int - cur[7:9]|int)|abs + (want[4:6]|int - cur[4:6]|int)|abs)) // 60) * 60 }}"
+      - variables:
+          goal: "{{ (save_ts + off * 60) | timestamp_custom('%a %H:%M') }}"
+      - action: button.press
+        target:
+          entity_id: button.aux_2_mvhr_press_set
+      - delay:
+          milliseconds: 1000
+      - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+        timeout:
+          seconds: 4
+        continue_on_timeout: true
+      - variables:
+          cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+      - if:
+        - condition: template
+          value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+        then:
+        - stop: The clock screen went away, nothing saved
+          error: true
+      - repeat:
+          while:
+          - condition: template
+            value_template: "{{ repeat.index <= 8 and ((['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].index(goal[:3]) - ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].index(cur[:3]))) != 0 }}"
+          sequence:
+          - choose:
+            - conditions:
+              - condition: template
+                value_template: "{{ ((['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].index(goal[:3]) - ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].index(cur[:3]))) > 0 }}"
+              sequence:
+              - action: button.press
+                target:
+                  entity_id: button.aux_2_mvhr_press_up
+            default:
+            - action: button.press
+              target:
+                entity_id: button.aux_2_mvhr_press_down
+          - delay:
+              milliseconds: 1000
+          - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+            timeout:
+              seconds: 4
+            continue_on_timeout: true
+          - variables:
+              cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+          - if:
+            - condition: template
+              value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+            then:
+            - stop: The clock screen went away, nothing saved
+              error: true
+      - action: button.press
+        target:
+          entity_id: button.aux_2_mvhr_press_set
+      - delay:
+          milliseconds: 1000
+      - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+        timeout:
+          seconds: 4
+        continue_on_timeout: true
+      - variables:
+          cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+      - if:
+        - condition: template
+          value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+        then:
+        - stop: The clock screen went away, nothing saved
+          error: true
+      - repeat:
+          while:
+          - condition: template
+            value_template: "{{ repeat.index <= 26 and ((goal[4:6]|int - cur[4:6]|int)) != 0 }}"
+          sequence:
+          - choose:
+            - conditions:
+              - condition: template
+                value_template: "{{ ((goal[4:6]|int - cur[4:6]|int)) > 0 }}"
+              sequence:
+              - action: button.press
+                target:
+                  entity_id: button.aux_2_mvhr_press_up
+            default:
+            - action: button.press
+              target:
+                entity_id: button.aux_2_mvhr_press_down
+          - delay:
+              milliseconds: 1000
+          - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+            timeout:
+              seconds: 4
+            continue_on_timeout: true
+          - variables:
+              cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+          - if:
+            - condition: template
+              value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+            then:
+            - stop: The clock screen went away, nothing saved
+              error: true
+      - action: button.press
+        target:
+          entity_id: button.aux_2_mvhr_press_set
+      - delay:
+          milliseconds: 1000
+      - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+        timeout:
+          seconds: 4
+        continue_on_timeout: true
+      - variables:
+          cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+      - if:
+        - condition: template
+          value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+        then:
+        - stop: The clock screen went away, nothing saved
+          error: true
+      - repeat:
+          while:
+          - condition: template
+            value_template: "{{ repeat.index <= 62 and ((goal[7:9]|int - cur[7:9]|int)) != 0 }}"
+          sequence:
+          - choose:
+            - conditions:
+              - condition: template
+                value_template: "{{ ((goal[7:9]|int - cur[7:9]|int)) > 0 }}"
+              sequence:
+              - action: button.press
+                target:
+                  entity_id: button.aux_2_mvhr_press_up
+            default:
+            - action: button.press
+              target:
+                entity_id: button.aux_2_mvhr_press_down
+          - delay:
+              milliseconds: 1000
+          - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+            timeout:
+              seconds: 4
+            continue_on_timeout: true
+          - variables:
+              cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+          - if:
+            - condition: template
+              value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+            then:
+            - stop: The clock screen went away, nothing saved
+              error: true
+      - if:
+        - condition: template
+          value_template: "{{ cur != goal }}"
+        then:
+        - stop: The clock could not be set, nothing saved
+          error: true
+      - wait_template: "{{ false }}"
+        timeout: "{{ [save_ts - as_timestamp(now()) - 0.3, 0.1] | max }}"
+        continue_on_timeout: true
+      - if:
+        - condition: template
+          value_template: "{{ as_timestamp(now()) - save_ts > 5 or not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') }}"
+        then:
+        - stop: Too late to save, nothing changed
+          error: true
+      - action: button.press
+        target:
+          entity_id: button.aux_2_mvhr_press_set
+      - delay:
+          milliseconds: 1000
+      - wait_template: "{{ states('sensor.aux_2_mvhr_display_line_2') is match('(Mon|Tue|Wed|Thu|Fri|Sat|Sun) [0-2][0-9]:[0-5][0-9]$') }}"
+        timeout:
+          seconds: 4
+        continue_on_timeout: true
+      - variables:
+          cur: "{{ states('sensor.aux_2_mvhr_display_line_2') }}"
+      - if:
+        - condition: template
+          value_template: "{{ not is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') or cur is not match('[A-Z][a-z][a-z] [0-2][0-9]:[0-5][0-9]$') }}"
+        then:
+        - stop: The clock screen went away, nothing saved
+          error: true
+      - variables:
+          result: "{{ 'set, was ' ~ diff ~ ' minutes out' if cur == goal else 'saved but shows ' ~ cur }}"
+      else:
+      - variables:
+          result: already right
+    - repeat:
+        while:
+        - condition: template
+          value_template: "{{ repeat.index <= 5 and is_state('sensor.aux_2_mvhr_display_line_1','Set Clock') }}"
+        sequence:
+        - action: button.press
+          target:
+            entity_id: button.aux_2_mvhr_press_up
+        - delay:
+            milliseconds: 1600
+    - variables:
+        out:
+          result: ok
+    - stop: Done
+      response_variable: out
+automation:
+- id: mvhr_clock_weekly
+  alias: 'MVHR: keep its clock right'
+  description: Sundays, so summer and winter time are put right within hours. Tries 3 times.
+  mode: single
+  triggers:
+  - trigger: time
+    at: 04:10:00
+    weekday: sun
+  actions:
+  - variables:
+      res:
+        result: none
+  - repeat:
+      while:
+      - condition: template
+        value_template: "{{ repeat.index <= 3 and res.result != 'ok' }}"
+      sequence:
+      - if:
+        - condition: template
+          value_template: "{{ repeat.index > 1 }}"
+        then:
+        - delay:
+            minutes: 45
+      - action: script.mvhr_set_clock
+        response_variable: res
+        continue_on_error: true
+      - variables:
+          res: "{{ res if res is mapping and 'result' in res else {'result': 'failed'} }}"

@@ -1,0 +1,75 @@
+# A Home Assistant dashboard view (sections). Use sliders, not +/- buttons: every step sent is a trip through the menu.
+title: Ventilation
+path: ventilation
+icon: mdi:fan
+type: sections
+max_columns: 2
+sections:
+- type: grid
+  cards:
+  - type: heading
+    heading: Now
+    icon: mdi:fan
+  - type: tile
+    entity: sensor.aux_2_mvhr_display_line_1
+    name: Mode
+  - type: tile
+    entity: sensor.aux_2_mvhr_airflow
+    name: Airflow
+  - type: button
+    name: Boost on / off
+    icon: mdi:fan-plus
+    entity: button.aux_2_mvhr_press_boost
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.aux_2_mvhr_press_boost
+    grid_options:
+      columns: 12
+      rows: 2
+- type: grid
+  cards:
+  - type: heading
+    heading: Settings
+    icon: mdi:tune-variant
+  - type: tile
+    entity: number.aux_2_mvhr_low_supply
+    name: Low Supply
+    features_position: bottom
+    features:
+    - type: numeric-input
+      style: slider
+    grid_options:
+      columns: 12
+  - type: tile
+    entity: number.aux_2_mvhr_low_extract
+    name: Low Extract
+    features_position: bottom
+    features:
+    - type: numeric-input
+      style: slider
+    grid_options:
+      columns: 12
+  - type: tile
+    entity: select.aux_2_mvhr_summer_bypass
+    name: Summer Bypass
+    features_position: bottom
+    features:
+    - type: select-options
+    grid_options:
+      columns: 12
+  - type: tile
+    entity: number.aux_2_mvhr_indoor_temp
+    name: Indoor Temp
+    features_position: bottom
+    features:
+    - type: numeric-input
+      style: slider
+    grid_options:
+      columns: 12
+  - type: tile
+    entity: sensor.aux_2_mvhr_setting_status
+    name: Last change
+    grid_options:
+      columns: 12
